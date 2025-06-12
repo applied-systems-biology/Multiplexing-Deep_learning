@@ -6,7 +6,7 @@
 
 **Head:** Prof. Dr. Marc Thilo Figge
 
-**Center:** HKI-Center for Systems Biology of Infection  
+**Department:** Applied Systems Biology
 **Institute:** Leibniz Institute for Natural Product Research and Infection Biology (Hans Knöll Institute, HKI)
 
 **Address:**  
