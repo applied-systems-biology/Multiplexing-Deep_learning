@@ -50,3 +50,40 @@ Contains analysis notebooks for full multiplex experiments. Here, the previously
 Statistical Analysis
 
 Provides R Markdown scripts to statistically analyze the output of the multiplex experiments. These scripts take the model-predicted growth results and perform calculations to determine antibiotic susceptibility. They compare the growth distribution of each antibiotic-treated droplet population to the control (no antibiotic) population, applying threshold-based metrics and probability calculations. The R code generates summary statistics (such as the probability that growth under each antibiotic is significantly lower than control) and visualizations like histograms and comparison plots. This helps infer which antibiotics the bacterial strain is susceptible or resistant to, and produces the final figures and results used in the associated study.
+
+---
+
+### Python Requirements
+
+* numpy
+* pandas
+* matplotlib
+* seaborn
+* opencv-python
+* Pillow
+* joblib
+* scikit-learn
+* tensorflow
+* tensorflow-hub
+* umap-learn
+
+### R Requirements
+
+* Matrix
+* boot
+* caret
+* data.table
+* dplyr
+* effectsize
+* ggplot2
+* janitor
+* latex2exp
+* matrixStats
+* pracma
+* readr
+* readxl
+* scales
+* stringr
+* tidyverse
+* umap
+* xgboost
