@@ -1,0 +1,312 @@
+---
+title: "OD histogram analysis"
+author: "C-M Svensson"
+date: "2023-02-23"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+  rm(list = ls())
+  knitr::opts_chunk$set(echo = TRUE, fig.width = 12, fig.height = 12)
+  library(dplyr)
+  library(latex2exp)
+  library(tidyverse)
+  library(ggplot2)
+  library(readxl)
+  library(stringr)
+  library(xgboost)
+  library(Matrix)
+  library(data.table)
+  library(caret)
+  library(janitor)
+  library(umap)
+  library(boot)
+  library(scales)
+  library(matrixStats)
+  library("factoextra")
+  library("PerformanceAnalytics")
+  if (!require('vcd')) install.packages('vcd')
+  library(readr)
+  #SEED=14124869
+```
+
+
+```{r Load_data, include=FALSE}
+    growth0 = read_delim('../Data/multiplex OD hists/20240201/0h/final_results_0h_all_20240201_V2.csv', delim = ';', show_col_types = FALSE)
+    growth1 = read_delim('../Data/multiplex OD hists/20240201/1h/final_results_1h_all_20240201_V2.csv', delim = ';', show_col_types = FALSE)
+    growth2 = read_delim('../Data/multiplex OD hists/20240201/2h/final_results_2h_all_20240201_V2.csv', delim = ';', show_col_types = FALSE)
+    growth3 = read_delim('../Data/multiplex OD hists/20240201/3h/final_results_3h_all_20240201_V2.csv', delim = ';', show_col_types = FALSE)
+    growth4 = read_delim('../Data/multiplex OD hists/20240201/4h/final_results_4h_all_20240201_V2.csv', delim = ';', show_col_types = FALSE)
+```
+
+```{r thresholded, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Filter out falsely triggered images
+  growth0 = growth0 %>% filter(DBCluster != -1.0)
+  growth1 = growth1 %>% filter(DBCluster != -1.0)
+  growth2 = growth2 %>% filter(DBCluster != -1.0)
+  growth3 = growth3 %>% filter(DBCluster != -1.0)
+  growth4 = growth4 %>% filter(DBCluster != -1.0)
+  # Find the empty droplets and determine the threshold
+  empty_droplets = growth0 %>% filter(Antibiotics == "empty")
+  threshold0 = quantile(empty_droplets$Predicted_OD, 0.999)
+  growth0_th = growth0 %>% filter(Predicted_OD > threshold0)
+  empty_droplets = growth1 %>% filter(Antibiotics == "empty")
+  threshold1 = quantile(empty_droplets$Predicted_OD, 0.999)
+  growth1_th = growth1 %>% filter(Predicted_OD > threshold1)
+  empty_droplets = growth2 %>% filter(Antibiotics == "empty")
+  threshold2 = quantile(empty_droplets$Predicted_OD, 0.999)
+  growth2_th = growth2 %>% filter(Predicted_OD > threshold2)
+  empty_droplets = growth3 %>% filter(Antibiotics == "empty")
+  threshold3 = quantile(empty_droplets$Predicted_OD, 0.999)
+  growth3_th = growth3 %>% filter(Predicted_OD > threshold3)
+  empty_droplets = growth4 %>% filter(Antibiotics == "empty")
+  threshold4 = quantile(empty_droplets$Predicted_OD, 0.999)
+  growth4_th = growth4 %>% filter(Predicted_OD > threshold4)
+```
+
+```{r pi1_function, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Function to determine the proportion of droplets above the threshold
+  calculate_ratio <- function(ab, data, data_th) {
+    ratio <- nrow(data_th %>% filter(Antibiotics == ab)) / nrow(data %>% filter(Antibiotics == ab))
+    return(ratio)
+  }
+```
+
+```{r pi1_det, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Determine the proportion of droplets above the threshold for each condition
+  conditions = c("w/o ab", "ERY", "GEN", "PEN", "CIP","TET")
+  pi0 <- sapply(conditions, calculate_ratio,  data = growth0, data_th = growth0_th)
+  pi1 <- sapply(conditions, calculate_ratio,  data = growth1, data_th = growth1_th)
+  pi2 <- sapply(conditions, calculate_ratio,  data = growth2, data_th = growth2_th)
+  pi3 <- sapply(conditions, calculate_ratio,  data = growth3, data_th = growth3_th)
+  pi4 <- sapply(conditions, calculate_ratio,  data = growth4, data_th = growth4_th)
+  
+```
+
+
+```{r mu_sigma_det, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Functions to determine the mean and the standard deviation of droplets with
+  # content above the threshold.
+  calculate_mu <- function(ab, data_th) {
+    log_mu <- data_th %>% filter(Antibiotics == ab) %>% select(Predicted_OD) %>% log()
+    if(nrow(log_mu) > 10){
+      log_mu = mean(log_mu$Predicted_OD, na.rm=TRUE)
+    }
+    else{
+      log_mu = -1
+    }
+    return(log_mu)
+  }
+
+  calculate_sigma <- function(ab, data_th) {
+    
+    log_var <- data_th %>% filter(Antibiotics == ab) %>% select(Predicted_OD) %>% log() #%>% select(Predicted_OD) %>% var()
+    if(nrow(log_var) > 10){
+      log_var = var(log_var$Predicted_OD, na.rm=TRUE)
+    }
+    else{
+      log_var = 1
+    }
+    return(sqrt(log_var))
+  }
+```
+
+```{r mu_sigma_det, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Calculate the mean and the standard deviation of droplets with
+  # content above the threshold.
+  mu0 = sapply(conditions, calculate_mu, data_th=growth0_th)
+  mu1 = sapply(conditions, calculate_mu, data_th=growth1_th)
+  mu2 = sapply(conditions, calculate_mu, data_th=growth2_th)
+  mu3 = sapply(conditions, calculate_mu, data_th=growth3_th)
+  mu4 = sapply(conditions, calculate_mu, data_th=growth4_th)
+  
+  sigma0 = sapply(conditions, calculate_sigma, data_th=growth0_th)
+  sigma1 = sapply(conditions, calculate_sigma, data_th=growth1_th)
+  sigma2 = sapply(conditions, calculate_sigma, data_th=growth2_th)
+  sigma3 = sapply(conditions, calculate_sigma, data_th=growth3_th)
+  sigma4 = sapply(conditions, calculate_sigma, data_th=growth4_th)
+
+  pi = c(pi0,pi1,pi2,pi3,pi4)
+  mu = c(mu0,mu1,mu2,mu3,mu4)
+  sigma = c(sigma0,sigma1,sigma2,sigma3,sigma4)
+  times = x1<-rep(c('0h','1h','2h','3h','4h'),each=6)
+  thresholds = rep(c(threshold0, threshold1, threshold2, threshold3, threshold4),each=6)
+  param_df = data.frame('mu'=c(mu0,mu1,mu2,mu3,mu4), 'sigma'=c(sigma0,sigma1,sigma2,sigma3,sigma4), 'pi'=c(pi0,pi1,pi2,pi3,pi4), 'Antibiotic'=conditions, "Time"=times, "Threshold"=thresholds, 'Dataset'='20240201')
+  
+  write_csv(param_df, './20240201_params_V2.csv')
+```
+
+```{r plot_params, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Plot parameters
+  p <- ggplot(param_df, aes(Antibiotic, pi)) + geom_point(aes(colour=paste(Dataset, "pi"))) + geom_point(aes(Antibiotic, mu, colour=paste(Dataset, "mu"))) + scale_y_continuous(
+    
+    # Features of the first axis
+    name = "pi",
+    
+    # Add a second axis and specify its features
+    sec.axis = sec_axis(~., name="mu")
+  )
+  p
+```
+
+
+```{r plot_params, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Function to Monte-Carlo sample from the OD distribution.
+  pdf_OD <- function(x, mu, sigma, pi){
+    if (is.na(pi)){
+      pi=0
+    }
+    if (runif(1)>pi){
+      pdf = 0
+    }
+    else{
+      pdf = dlnorm(x, meanlog = mu, sdlog = sigma)
+    }
+    return(pdf)
+  }
+```
+
+```{r sample, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Function to evaluate the Monte-Carlo simulations
+  p_A_larger_B <- function(A,B){
+    p1 = sum(A>B)
+    p2 = sum(B>A)
+    return(p1/(p1+p2))
+  }
+```
+
+```{r initialize df, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Set up parameter data frame
+  control <- "w/o ab"
+  ABs = c("ERY", "GEN", "PEN", "CIP","TET")
+  multiplexing_df = setNames(data.frame(matrix(ncol = 4, nrow = 0)), c("p.value", "Antibiotic", "Experiment","Time"))
+  multiplexing_df$Experiment = as.character(multiplexing_df$Experiment)
+  multiplexing_df$Antibiotic = as.character(multiplexing_df$Antibiotic)
+  multiplexing_df$Time = as.character(multiplexing_df$Time)
+```
+
+```{r sample, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Monte-Carlo sample and compare ABs to the control condition.
+  
+  num_samples <- 100000
+  u <- runif(num_samples)
+  samples <- qunif(u)
+  iteration = 0
+  p_0215 = c()
+  for (t in unique(times)){
+    print(t)
+    mu_g1 = mu[seq(1,6)+iteration*6]
+    sigma_g1 = sigma[seq(1,6)+iteration*6]
+    pi1_g1 = pi[seq(1,6)+iteration*6]
+    g1_samples_control <- sapply(samples, pdf_OD, mu=mu_g1[control], sigma=sigma_g1[control], pi=pi1_g1[control])
+    for (ii in ABs){
+      g1_samples_ABs <- sapply(samples, pdf_OD, mu=mu_g1[ii], sigma=sigma_g1[ii], pi=pi1_g1[ii])
+      print(p_A_larger_B(g1_samples_control, g1_samples_ABs))
+      p_0215 = c(p_0215, p_A_larger_B(g1_samples_control, g1_samples_ABs))
+      multiplexing_df = multiplexing_df %>% add_row(p.value=p_A_larger_B(g1_samples_control, g1_samples_ABs), Antibiotic=ii, Experiment="240201", Time=t)
+    }
+    iteration = iteration+1
+  }
+  multiplexing_df$l_upper = 0.752625 # This value is found by comparing all control growths against each other to see their maximal variaince
+  multiplexing_df$l_lower = 1-0.752625
+  write_csv(multiplexing_df, './20240201_p_values_V3.csv')
+
+```
+
+```{r initialize df, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Set up parameter data frame
+  control <- "w/o ab"
+  ABs = c("ERY", "GEN", "PEN", "CIP","TET")
+  multiplexing_df_at = setNames(data.frame(matrix(ncol = 4, nrow = 0)), c("p.value", "Antibiotic", "Experiment","Time"))
+  multiplexing_df_at$Experiment = as.character(multiplexing_df_at$Experiment)
+  multiplexing_df_at$Antibiotic = as.character(multiplexing_df_at$Antibiotic)
+  multiplexing_df_at$Time = as.character(multiplexing_df_at$Time)
+```
+
+```{r significance function above threshold echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  p_C_larger_AB_above_th <- function(mu_c, mu_A, sigma_c, sigma_A){
+    if (is.na(mu_c)){
+      mu_c = -10
+    }
+    if (is.na(mu_A)){
+      mu_A = -10
+    }
+    if (is.na(sigma_c)){
+      sigma_c = 1
+    }
+    if (is.na(sigma_A)){
+      sigma_A = 1
+    }
+    p <- 0.5*erfc((mu_A-mu_c)/(sqrt(2*(sigma_c*sigma_c+sigma_A*sigma_A))))
+    return(p)
+  }
+```
+
+```{r significance above threshold echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  iteration = 0
+  p_0215 = c()
+  for (t in unique(times)){
+    print(t)
+    mu_g1 = mu[seq(1,6)+iteration*6]
+    sigma_g1 = sigma[seq(1,6)+iteration*6]
+    for (ii in ABs){
+      print(p_C_larger_AB_above_th(mu_g1["w/o ab"], mu_g1[ii], sigma_g1["w/o ab"], sigma_g1[ii]))
+      #p_0215 = c(p_0215, p_A_larger_B(g1_samples_control, g1_samples_ABs))
+      multiplexing_df_at = multiplexing_df_at %>% add_row(p.value=p_C_larger_AB_above_th(mu_g1["w/o ab"], mu_g1[ii], sigma_g1["w/o ab"], sigma_g1[ii]), Antibiotic=ii, Experiment="240201", Time=t)
+    }
+    iteration = iteration + 1
+  }
+  write_csv(multiplexing_df_at, './20240201_p_values_above_threshold_V3.csv')
+```
+
+```{r merge growth , echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  growth0_th$Time = "0h"
+  growth1_th$Time = "1h"
+  growth2_th$Time = "2h"
+  growth3_th$Time = "3h"
+  growth4_th$Time = "4h"
+  #growth5_th$Time = "5h"
+  
+  growth_th = rbind(growth0_th,growth1_th,growth2_th,growth3_th,growth4_th)#,growth5_th)
+```
+
+
+```{r initialize df, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Set up parameter data frame
+  p_values_df_at = setNames(data.frame(matrix(ncol = 6, nrow = 0)), c("p.value", "Mean_value", "Effect_size", "Antibiotic", "Experiment","Time"))
+  p_values_df_at$Experiment = as.character(p_values_df_at$Experiment)
+  p_values_df_at$Antibiotic = as.character(p_values_df_at$Antibiotic)
+  p_values_df_at$Time = as.character(p_values_df_at$Time)
+```
+
+```{r t_test, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+
+  for (t in unique(times)){
+    print(t)
+    df_t = growth_th %>% filter(Time == t)
+    control <- df_t %>% filter(Antibiotics == "w/o ab")
+    mu = mean(control$Predicted_OD)
+    p_values_df_at = p_values_df_at %>% add_row(p.value=NULL, Mean_value=mu, Effect_size=NULL, Antibiotic="w/o ab", Experiment="2420308", Time=t)
+    for (ab in ABs){
+      print(ab)
+      AB <- df_t %>% filter(Antibiotics == ab)
+      if (nrow(AB)>0){
+        p = t.test(control$Predicted_OD, AB$Predicted_OD)$p.value
+        es = cohens_d(control$Predicted_OD, AB$Predicted_OD)$Cohens_d
+      }
+      else{
+        p = 0.00000000001
+        es = 10
+      }
+      mu = mean(AB$Predicted_OD)
+      #es = cohens_d(control$Predicted_OD, AB$Predicted_OD)$Cohens_d
+      p_values_df_at = p_values_df_at %>% add_row(p.value=p, Mean_value=mu, Effect_size=es, Antibiotic=ab, Experiment="240308", Time=t)
+    }
+  }
+
+  write_csv(p_values_df_at, './20240201_t_test_above_threshold_V2.csv')
+```
+
+
+
+
