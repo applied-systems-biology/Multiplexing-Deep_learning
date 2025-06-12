@@ -1,0 +1,181 @@
+---
+title: "OD histogram analysis"
+author: "C-M Svensson"
+date: "2023-02-23"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+  rm(list = ls())
+  knitr::opts_chunk$set(echo = TRUE, fig.width = 12, fig.height = 12)
+  library(dplyr)
+  library(latex2exp)
+  library(tidyverse)
+  library(ggplot2)
+  library(readxl)
+  library(stringr)
+  library(xgboost)
+  library(Matrix)
+  library(data.table)
+  library(caret)
+  library(janitor)
+  library(umap)
+  library(boot)
+  library(scales)
+  library(matrixStats)
+  library("factoextra")
+  library("PerformanceAnalytics")
+  if (!require('vcd')) install.packages('vcd')
+  library(readr)
+  #SEED=14124869
+```
+
+
+```{r Load_data, include=FALSE}
+    growth1 = read_delim('../Data/multiplex OD hists/final_results_2h_all_20240404.csv', delim = ';', show_col_types = FALSE)
+```
+
+```{r thresholded, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Filter out falsely triggered images
+  growth1 = growth1 %>% filter(Predicted_OD != -1.0)
+  # Find the empty droplets and determine the threshold
+  empty_droplets = growth1 %>% filter(Antibiotics == "empty")
+  threshold1 = quantile(empty_droplets$Predicted_OD, 0.999)
+  growth1_th = growth1 %>% filter(Predicted_OD > threshold1)
+
+```
+
+```{r pi1_function, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Function to determine the proportion of droplets above the threshold
+  calculate_ratio <- function(ab, data, data_th) {
+    ratio <- nrow(data_th %>% filter(Antibiotics == ab)) / nrow(data %>% filter(Antibiotics == ab))
+    return(ratio)
+  }
+```
+
+```{r pi1_det, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Determine the proportion of droplets above the threshold for each condition
+  conditions = c("w/o ab", "ERY", "GEN", "PEN", "CIP","TET")
+  pi1_g1 <- sapply(conditions, calculate_ratio,  data = growth1, data_th = growth1_th)
+```
+
+
+```{r mu_sigma_det, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Functions to determine the mean and the standard deviation of droplets with
+  # content above the threshold.
+  calculate_mu <- function(ab, data_th) {
+    log_mu <- data_th %>% filter(Antibiotics == ab) %>% select(Predicted_OD) %>% log()
+    log_mu = mean(log_mu$Predicted_OD, na.rm=TRUE)
+    return(log_mu)
+  }
+
+  calculate_sigma <- function(ab, data_th) {
+    log_var <- data_th %>% filter(Antibiotics == ab) %>% select(Predicted_OD) %>% log() %>% select(Predicted_OD) %>% var()
+    return(sqrt(log_var))
+  }
+```
+
+```{r mu_sigma_det, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Calculate the mean and the standard deviation of droplets with
+  # content above the threshold.
+  mu_g1 = sapply(conditions, calculate_mu, data_th=growth1_th)
+  
+  sigma_g1 = sapply(conditions, calculate_sigma, data_th=growth1_th)
+
+  param_df = data.frame('mu'=mu_g1, 'sigma'=sigma_g1, 'pi'=pi1_g1, 'Antibiotic'=conditions, 'Dataset'='20240404')
+  write_csv(param_df, './240404_params.csv')
+```
+
+```{r plot_params, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Plot parameters
+  p <- ggplot(param_df, aes(Antibiotic, pi)) + geom_point(aes(colour=paste(Dataset, "pi"))) + geom_point(aes(Antibiotic, mu, colour=paste(Dataset, "mu"))) + scale_y_continuous(
+    
+    # Features of the first axis
+    name = "pi",
+    
+    # Add a second axis and specify its features
+    sec.axis = sec_axis(~., name="mu")
+  )
+  p
+```
+
+
+```{r plot_params, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Function to Monte-Carlo sample from the OD distribution.
+  pdf_OD <- function(x, mu, sigma, pi){
+    if (runif(1)>pi){
+      pdf = 0
+    }
+    else{
+      pdf = dlnorm(x, meanlog = mu, sdlog = sigma)
+    }
+    return(pdf)
+  }
+```
+
+```{r sample, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Function to evaluate the Monte-Carlo simulations
+  p_A_larger_B <- function(A,B){
+    p1 = sum(A>B)
+    p2 = sum(B>A)
+    return(p1/(p1+p2))
+  }
+```
+
+```{r initialize df, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Set up parameter data frame
+  control <- "w/o ab"
+  ABs = c("ERY", "GEN", "PEN", "CIP","TET")
+  multiplexing_df = setNames(data.frame(matrix(ncol = 3, nrow = 0)), c("p.value", "Antibiotic", "Experiment"))
+  multiplexing_df$Experiment = as.character(multiplexing_df$Experiment)
+  multiplexing_df$Antibiotic = as.character(multiplexing_df$Antibiotic)
+```
+
+```{r sample, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+  # Monte-Carlo sample and compare ABs to the control condition.
+  
+  num_samples <- 100000
+  u <- runif(num_samples)
+  samples <- qunif(u)
+  g1_samples_control <- sapply(samples, pdf_OD, mu=mu_g1[control], sigma=sigma_g1[control], pi=pi1_g1[control])
+  p_0404 = c()
+  for (ii in ABs){
+    g1_samples_ABs <- sapply(samples, pdf_OD, mu=mu_g1[ii], sigma=sigma_g1[ii], pi=pi1_g1[ii])
+    print(p_A_larger_B(g1_samples_control, g1_samples_ABs))
+    p_0404 = c(p_0404, p_A_larger_B(g1_samples_control, g1_samples_ABs))
+    multiplexing_df = multiplexing_df %>% add_row(p.value=p_A_larger_B(g1_samples_control, g1_samples_ABs), Antibiotic=ii, Experiment="240404")
+  }
+  multiplexing_df$l_upper = 0.752625 # This value is found by cmparing all control growths against each other to see their maximal variaince
+  multiplexing_df$l_lower = 1-0.752625
+  write_csv(multiplexing_df, './240404_p_values.csv')
+
+```
+
+
+```{r plot_G_G, echo=FALSE, fig.width=8, fig.height=6, results='hide', warning=FALSE}
+
+  png(filename='/home/svensson/Dropbox/Projects/ADA/multiple_240404.png', width =800, height = 300, pointsize = 24)
+    p = ggplot(multiplexing_df, aes(Antibiotic, p.value, color='240404')) + geom_point(size=4, alpha = 0.75) +
+        theme(panel.grid.major = element_blank(),
+               panel.grid.minor = element_blank(),
+               panel.border = element_blank(),
+               panel.background = element_blank(),
+               legend.position = "right",
+               axis.line = element_line(colour = "black"),
+               plot.title = element_text(size = 22),
+               legend.title = element_text(size = 22),
+               legend.text = element_text(size = 30),
+               axis.title.x = element_text(color = "black", size = 30, angle = 0, face = "plain"),
+               axis.title.y = element_text(color = "black", size = 30, angle = 90, face = "plain"),
+               axis.text.x = element_text(color = "black", size = 30, angle = 0, hjust = 0.5, vjust = 1, face = "plain"),
+               axis.text.y = element_text(color = "black", size = 30, angle = 0, hjust = 1, vjust = 0.5, face = "plain"))
+    p = p +ylim(0,1)+ylab("p(G(AB)>G(Control))") + geom_line(aes(Antibiotic, l_lower, linewidth=3, color='Significance limit')) + geom_line(aes(Antibiotic, l_upper, linewidth=3,color='Significance limit')) 
+    
+    print(p)
+  dev.off()
+  p
+```
+
+
+
+
