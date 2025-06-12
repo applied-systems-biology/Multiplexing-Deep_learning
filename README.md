@@ -2,6 +2,8 @@
 
 ### Research Group Applied Systems Biology
 
+**Contributions:** Arjun Sarkar, Carl-Magnus Svennson
+
 **Head:** Prof. Dr. Marc Thilo Figge
 
 **Center:** HKI-Center for Systems Biology of Infection  
