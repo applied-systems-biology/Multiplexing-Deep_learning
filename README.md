@@ -2,7 +2,7 @@
 
 ### Research Group Applied Systems Biology
 
-**Contributions:** Arjun Sarkar, Carl-Magnus Svennson
+**Contributions:** Arjun Sarkar, Carl-Magnus Svensson
 
 **Head:** Prof. Dr. Marc Thilo Figge
 
