@@ -29,6 +29,8 @@ This project is licensed under the MIT License. See the [LICENSE](LICENSE) file 
 
 This project provides the analysis code for a multiplexed antibiotic susceptibility testing platform using droplet-based assays. It combines image-based detection of bacterial growth in microfluidic droplets with machine learning to rapidly assess multiple antibiotic conditions in parallel. Convolutional neural networks (CNNs) are used to analyze angle-resolved scattering (ARS) images from thousands of droplets and estimate bacterial growth levels. The codebase also includes statistical analysis routines to determine whether bacteria are susceptible or resistant to each antibiotic by comparing growth in treated versus control droplets.
 
+The code was used to calculate results that are detailed in Graf M, Sarkar A, Svensson CM, Munser AS, Schröder S, Müller E, Hengoju S, Figge MT, Rosenbaum MA# (2026) Multiplexed, rapid phenotypic antibiotic susceptibility testing based on angle-resolved light scattering imaging of microfluidic droplets. J Adv Res 84, 405-414. https://doi.org/10.1016/j.jare.2025.09.047. Release v1.0.0 was used to produce all results seen in that publication.
+
 ## Repository Overview
 
 1.Exposure_time_comparison
